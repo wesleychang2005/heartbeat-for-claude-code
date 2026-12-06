@@ -1,24 +1,89 @@
-<h1 align="center">Heartbeat for Claude Code</h1>
+<h1 align="center">Heartbeat for Claude Code — macOS-compatible fork</h1>
 
 <h3 align="center">Claude Code comes to life. It messages you first.</h3>
 <p align="center">It tells you what finished, what needs you and the next step worth doing.<br>Reply from your phone and a real session starts on your computer.</p>
 
+> **Fork notice:** [`wesleychang2005/heartbeat-for-claude-code`](https://github.com/wesleychang2005/heartbeat-for-claude-code) is an independent community fork of [`markfulton/heartbeat-for-claude-code`](https://github.com/markfulton/heartbeat-for-claude-code) adding standalone macOS support via the Claude Code CLI. The upstream MIT license and copyright attribution are retained. The upstream hosted service linked in the original documentation below is **not** maintained or tested by this fork.
+
 <p align="center">
-  <a href="https://club.reinventing.ai/heartbeat?utm_source=github&utm_medium=readme&utm_campaign=heartbeat&utm_content=nav-hosted#pricing"><strong>Get the hosted version, $9 a month</strong></a>
+  <a href="#standalone-macos-setup"><strong>Standalone macOS setup</strong></a>
   &nbsp;&bull;&nbsp;
-  <a href="https://club.reinventing.ai/heartbeat?utm_source=github&utm_medium=readme&utm_campaign=heartbeat&utm_content=nav-page"><strong>See it in action</strong></a>
+  <a href="#testing--verification"><strong>Run tests</strong></a>
   &nbsp;&bull;&nbsp;
-  <a href="#run-it-yourself"><strong>Run it yourself</strong></a>
+  <a href="#run-it-yourself"><strong>Upstream self-host steps</strong></a>
   &nbsp;&bull;&nbsp;
-  <a href="https://club.reinventing.ai/?utm_source=github&utm_medium=readme&utm_campaign=heartbeat&utm_content=nav-club"><strong>Agent Ops Club</strong></a>
+  <a href="https://github.com/markfulton/heartbeat-for-claude-code"><strong>Upstream repo</strong></a>
 </p>
 
 <p align="center">
   <img alt="MIT license" src="https://img.shields.io/badge/License-MIT-3FB950?style=flat-square">
-  <img alt="Works with Claude Code in the Claude desktop app" src="https://img.shields.io/badge/Claude_Code_desktop-ready-D97757?style=flat-square&logo=anthropic&logoColor=white">
+  <img alt="Works with Claude Code" src="https://img.shields.io/badge/Claude_Code-desktop_%2B_CLI-D97757?style=flat-square&logo=anthropic&logoColor=white">
   <img alt="Telegram" src="https://img.shields.io/badge/Telegram-ready-26A5E4?style=flat-square&logo=telegram&logoColor=white">
-  <img alt="Windows" src="https://img.shields.io/badge/Windows-ready-2B2B2B?style=flat-square">
+  <img alt="Windows and macOS" src="https://img.shields.io/badge/macOS_CLI_%2B_Windows-ready-2B2B2B?style=flat-square">
 </p>
+
+## Standalone macOS setup
+
+This fork adds a standalone macOS backend powered by the **Claude Code CLI** (`claude -p --output-format json`) with no Claude Desktop GUI automation.
+
+### Requirements (macOS)
+
+- **macOS** with **Node.js 18+** and **Telegram** on your phone (with your own bot from `@BotFather`).
+- A **recent Claude Code CLI (`claude`)** authenticated via your Claude subscription (`claude auth`) or `ANTHROPIC_API_KEY` that supports the isolation and permission flags used by this fork:
+  - `--restricted`
+  - `--strict-mcp-config`
+  - `--safe-mode`
+  - `--permission-prompts`
+- **Compatibility note:** Tested locally on **Apple Silicon macOS** with **Claude Code CLI `2.1.337`**. Older Claude Code CLI versions that lack these flags will fail validation or invocation; this fork does not claim compatibility with older CLI releases.
+
+### Quick setup & stop commands
+
+Clone this fork and enter the repository directory first:
+
+```bash
+git clone https://github.com/wesleychang2005/heartbeat-for-claude-code.git
+cd heartbeat-for-claude-code
+```
+
+Then install into `~/Heartbeat` and switch into `~/Heartbeat` before configuring or running `telegram-setup.mjs` and `check-in.mjs` so they use the installed runtime and `state/` directory:
+
+```bash
+node install.mjs check                  # verify macOS, Node 18+, and installed Claude Code CLI
+node install.mjs files --dry-run        # preview exact files and state permissions without writing
+node install.mjs files                  # install files into ~/Heartbeat (0700 state/, 0600 config.json; preserves existing state)
+cd ~/Heartbeat                          # use the installed runtime/state rather than the clone directory
+node install.mjs configure --mode live --work-by-message true --folder /abs/path/to/project --model sonnet --effort medium --check-in-model haiku --check-in-effort low
+node install.mjs status                 # safe status overview (never prints tokens)
+node telegram-setup.mjs --token-file /abs/path/to/telegram-token.txt --inspect
+node telegram-setup.mjs --token-file /abs/path/to/telegram-token.txt --chat-id <CHAT_ID>
+node smoke-session.mjs --folder /abs/path/to/project --file hello.txt --dry-run
+node install.mjs autostart --dry-run    # preview opt-in LaunchAgent plist (KeepAlive listener only)
+node install.mjs autostart              # generate LaunchAgent plist (does NOT enable it; prints launchctl bootstrap command)
+node install.mjs stop                   # boots out owned loaded LaunchAgent first, then stops owned listener and removes plist
+node check-in.mjs --dry-run             # preview one-shot check-in without launching Claude or changing state
+node check-in.mjs --prepare             # run beat + ambition due once for an external orchestrator
+node check-in.mjs                       # run one manual shell-free check-in
+```
+
+### Key macOS defaults & safety behavior
+
+- **Safe initial state:** `state/config.json` starts in `"mode": "shadow"` with `"workByMessage": false`, with `0700` on `state/` directories and `0600` on `state/` config and credential files.
+- **Work session tools restricted by default:** Non-interactive work sessions (`session-cli.mjs`) run with `--restricted`, `--strict-mcp-config`, `--safe-mode`, `--permission-mode dontAsk` (or `plan`/`acceptEdits`), and `--permission-prompts none`. Default work tools are limited to `Read`, `Glob`, `Grep`, `Edit`, and `Write` (no Bash/shell by default, and permission bypass flags are rejected). `direct.folder` must be an existing absolute directory path.
+- **Manual check-ins with shell-free deterministic delivery (no schedules by default):** This fork creates **no autonomous schedules by default** (no cron, no launchd timer, no background check-in schedule). Running `node check-in.mjs` executes a single shell-free pipeline: trusted Node subprocesses gather `beat.mjs` and `ambition.mjs` outputs as data, one isolated **Read/Write-only** Claude CLI session writes a fresh `state/brief-latest.md`, the runner verifies the updated file and delivers deterministically via `send-brief.mjs` (in `live` mode) or logs in `shadow` mode, and `state/last-beat.json` advances only after full success.
+- **External token path references:** Passing `--token-file /abs/path/to/telegram-token.txt` to `telegram-setup.mjs` stores only the external file path reference in `state/telegram.json` instead of copying the token into `state/`. External token files are never deleted, and tokens are never printed.
+
+### Testing & verification
+
+Run the test suite with:
+
+```bash
+node --test
+```
+
+- **Tested on macOS:** Verified locally on Apple Silicon macOS with Claude Code CLI `2.1.337` (CLI session backend, install/status/stop flows, Telegram setup, manual check-in pipeline, and unit tests).
+- **Windows regressions (offline only):** Windows code paths and scripts are covered by offline regression tests in `node --test`, not live execution; **no Windows machine was tested** by this fork.
+
+---
 
 <p align="center">
   <a href="https://club.reinventing.ai/heartbeat?utm_source=github&utm_medium=readme&utm_campaign=heartbeat&utm_content=hero-image"><img src="assets/hero.png" width="900" alt="Heartbeat for Claude Code: a Telegram chat where Claude Code reports two finished sessions, suggests the next step with Start and Skip buttons, and starts the work on the computer after a reply"></a>
@@ -33,7 +98,7 @@ Heartbeat changes that:
 - **It messages you first.** Through the day it reads what your sessions and scheduled routines did and sends a short brief to Telegram: what finished and what needs you.
 - **It proposes the next step.** When there is a next step worth doing, it arrives with a Start button and a Skip button.
 - **Ambitious mode works toward your goals.** Setup asks what you are building and how you plan to reach customers. With Ambitious mode on, Heartbeat suggests 1 to 3 next steps toward those goals, 1 to 3 times a day at the times you pick. Each one names the goal it serves.
-- **Your reply starts real work.** A tap or a plain sentence opens a real session in the Claude desktop app on your own computer, on your own Claude plan. A summary comes back to the same chat.
+- **Your reply starts real work.** A tap or a plain sentence starts a real session on your own computer—in the Claude desktop app on Windows, or via the Claude Code CLI on macOS—on your own Claude plan. A summary comes back to the same chat.
 - **You stay in control.** Every session started from your phone is told not to spend money, post, message other people or change settings, and a push or a deploy waits for your reply.
 
 ## Two ways to run it
@@ -71,10 +136,23 @@ Hosted Heartbeat is also included with Pro and Lifetime in [Agent Ops Club](http
 
 ## What you need (both ways)
 
-- A Windows computer that is on and signed in. A locked screen holds new work for up to an hour. Mac is not supported yet.
-- The Claude desktop app with your own Claude plan that includes Claude Code, set to English.
-- Node.js 18 or newer.
-- Telegram on your phone.
+- **Windows** (unchanged; offline regression-tested only in this fork): A Windows computer that is on and signed in, the Claude desktop app with a Claude plan that includes Claude Code (set to English), Node.js 18+, and Telegram on your phone. A locked screen holds new work for up to an hour.
+- **macOS** (Claude Code CLI backend): A Mac with a **recent Claude Code CLI** (`claude`) supporting `--restricted`, `--strict-mcp-config`, `--safe-mode`, and `--permission-prompts` (tested locally on Apple Silicon with CLI `2.1.337`; older CLI versions without these flags are not supported), authenticated on your Claude subscription (`claude auth`) or `ANTHROPIC_API_KEY` billing, Node.js 18+, and Telegram on your phone. macOS does **not** use Claude Desktop GUI automation.
+
+## macOS differences
+
+| Area | Windows (unchanged) | macOS (CLI backend) |
+|---|---|---|
+| Session engine | Opens sessions in the Claude desktop app via `start-session.ps1` / `send-to-session.ps1` | Runs non-interactive Claude Code CLI (`claude -p --output-format json`) via `session-cli.mjs` using argument arrays (no shell interpolation) |
+| Billing & auth | Your Claude plan in the Claude desktop app | Installed recent `claude` CLI authenticated via your Claude subscription (`claude auth`) or `ANTHROPIC_API_KEY` |
+| Work folder (`direct.folder`) | Recent folder display name shown in the desktop app | Must be an **existing absolute directory path** (for example `/Users/you/Projects/my-app`); ambiguous names are rejected |
+| Permissions & tools | Controlled by the desktop app's permission prompts | Non-interactive CLI has **no unattended permission prompts**: runs with `--restricted`, `--strict-mcp-config`, `--safe-mode`, `--permission-mode dontAsk` (or `plan`/`acceptEdits`), `--permission-prompts none`, and default work tools limited to `Read`, `Glob`, `Grep`, `Edit`, `Write` (explicit `--tools`, `--allowed-tools`, `--disallowed-tools`). Permission bypass (`bypassPermissions` / `--dangerously-skip-permissions`) is never used and is rejected |
+| Session resume | Scans desktop session records for up to 48s, then sends via UI automation | Uses deterministic CLI UUIDs (`--session-id` / `--resume`) immediately with no desktop scan |
+| State & token permissions | Standard Windows user folder permissions | Enforces `0700` on `state/` directories and `0600` on `state/` config and credential files; `--token-file` stores an external path reference in `state/telegram.json` without copying the token into `state/` |
+| Background listener | Windows Startup VBS + 1-minute watchdog scheduled task (`node install.mjs autostart`) | Optional opt-in LaunchAgent plist (`ai.heartbeat.listener.plist`) with `KeepAlive` and fixed absolute `node`/`claude` paths. `node install.mjs autostart` only generates the plist and does **not** enable it; enable manually with `launchctl bootstrap` |
+| Periodic check-ins | Scheduled task (`heartbeat-check-in`) | **No schedules by default** (no cron, no launchd timer, no provider scheduled task). Use the manual one-shot runner `node check-in.mjs` (shell-free deterministic delivery with Read/Write-only CLI, or `--dry-run` / `--prepare`) |
+
+See [Standalone macOS setup](#standalone-macos-setup) above for requirements, setup/stop commands, and running `node --test`.
 
 ## Hosted setup
 
@@ -118,8 +196,12 @@ If step 2 to step 5 is more than you wanted to do, [the hosted version skips the
 | `routine.md` | The scheduled check in that writes the brief and the proposals |
 | `ambition.mjs` | Ambitious mode: reads your goals, decides when suggestions are due and refuses repeats. No model tokens |
 | `send-brief.mjs` | Sends the brief, with any suggestions and their Start and Skip buttons |
-| `start-session.ps1`, `send-to-session.ps1` | Open a session in the desktop app, or put a message into one |
-| `install.mjs` | Copies the files, starts the listener at sign in, and removes it again |
+| `platform.mjs` | Cross-platform helpers, `0700`/`0600` private permissions, secret redaction, and safe process ownership checks |
+| `session-cli.mjs` | macOS Claude Code CLI session backend (argument arrays, strict validation, explicit tool restrictions, bounded runtime, UUID resume) |
+| `check-in.mjs` | One-shot check-in runner (`--dry-run`, `--prepare`, or bounded single CLI check-in) for external routines such as OpenBot; creates no schedule |
+| `smoke-session.mjs` | Diagnostic Read/Write-only CLI smoke session targeting an exact folder/file (default `hello.txt`) |
+| `start-session.ps1`, `send-to-session.ps1` | Windows only: open a session in the desktop app, or put a message into one |
+| `install.mjs` | Checks the machine, installs the exact file list, prints safe status, manages Windows autostart or opt-in macOS LaunchAgent plist, and safely stops Heartbeat |
 | `CLAUDE.md` | The setup steps your agent follows |
 
 ## Ambitious mode
@@ -155,7 +237,7 @@ Yes, both ways. The sessions it starts and its scheduled check ins run on your o
 In standalone mode, the briefs, your requests and the summaries pass through Telegram and nothing else. In the hosted version they also pass through the Heartbeat service. The work itself always runs on your computer.
 
 **Does it work on a Mac, or with another agent?**
-Heartbeat runs on Windows with Claude Code in the Claude desktop app today. Mac comes later.
+Yes, Heartbeat works on both Windows (Claude desktop app, unchanged) and macOS (using the installed Claude Code CLI in non-interactive `-p` mode with explicit tool permissions and no GUI automation). See **macOS differences** above.
 
 **Can I move from standalone to hosted later?**
 Yes. Get a connect code from your Heartbeat page and ask your agent to connect with it. Your settings are kept.
@@ -165,6 +247,6 @@ Yes. The [open source AI Employees](https://github.com/markfulton/ai-employees) 
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT (retained from upstream). See [LICENSE](LICENSE).
 
-Heartbeat is made by [Agent Ops Club](https://club.reinventing.ai/?utm_source=github&utm_medium=readme&utm_campaign=heartbeat&utm_content=footer). It works with Claude Code. It is not made or endorsed by Anthropic. Claude and Claude Code are trademarks of Anthropic.
+Upstream Heartbeat is copyright Mark Fulton / [Agent Ops Club](https://club.reinventing.ai/?utm_source=github&utm_medium=readme&utm_campaign=heartbeat&utm_content=footer) ([`markfulton/heartbeat-for-claude-code`](https://github.com/markfulton/heartbeat-for-claude-code)). This repository ([`wesleychang2005/heartbeat-for-claude-code`](https://github.com/wesleychang2005/heartbeat-for-claude-code)) is an independent community fork. Heartbeat works with Claude Code. It is not made or endorsed by Anthropic. Claude and Claude Code are trademarks of Anthropic.

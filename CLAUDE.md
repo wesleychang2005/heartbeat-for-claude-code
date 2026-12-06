@@ -16,12 +16,13 @@ If they have no connect code and have not said which they want, say in two lines
 Run `node install.mjs check`.
 
 - If `node` is not found, or it is older than 18, ask the person to install the current version from nodejs.org, then continue. Do not install it for them without asking.
-- Heartbeat runs on Windows only. On any other system, say so and stop.
-- If "Claude desktop app" says NO, say so and stop.
+- Heartbeat runs on **Windows** (Claude desktop app) and **macOS** (installed Claude Code CLI). On any other system, say so and stop.
+- On Windows: if "Claude desktop app" says NO, say so and stop.
+- On macOS: if "Claude Code CLI" says NO, ask the person to install and authenticate Claude Code CLI (`claude auth` or `ANTHROPIC_API_KEY`) and stop.
 
 ## 2. Install the files
 
-Run `node install.mjs files`. The program now lives in the `Heartbeat` folder in the person's user folder. Run the remaining commands from there.
+Run `node install.mjs files` (or preview first with `node install.mjs files --dry-run`). The program now lives in the `Heartbeat` folder in the person's user folder (`~/Heartbeat` on macOS, `%USERPROFILE%\Heartbeat` on Windows). Existing files in `state` are preserved; on macOS `state/` is set to `0700` and config/credential files to `0600`. Run `node install.mjs status` any time for a safe summary (it never prints tokens). Run the remaining commands from the Heartbeat folder.
 
 ## 3. Connect to the club account
 
@@ -29,6 +30,11 @@ The person's message holds a connect code like `ABCD-1234`. If it does not, ask 
 
 ## 3S. Connect to their own Telegram bot (standalone only)
 
+If the bot token is already saved securely outside the workspace:
+1. Inspect candidate private chats (read-only: `getMe` + `getUpdates` only, no writes or webhook deletion): `node telegram-setup.mjs --token-file /abs/path/to/token --inspect`
+2. Bind the verified private chat ID (stores only the `tokenFile` path reference in `state/telegram.json`, never copies or deletes the external token file): `node telegram-setup.mjs --token-file /abs/path/to/token --chat-id <CHAT_ID>`
+
+Legacy flow (token inside `state/telegram-token.txt`):
 1. Ask them to open @BotFather in Telegram, send `/newbot`, and answer its two questions.
 2. Ask them to save the token BotFather gives them, alone, in a text file named `telegram-token.txt` inside the Heartbeat `state` folder. Tell them not to paste the token into this chat. If they paste it anyway, tell them to revoke it in BotFather (`/revoke`), make a new one, and save it in the file themselves.
 3. Ask them to open their new bot in Telegram and press Start.
@@ -38,23 +44,25 @@ In standalone mode, "Start work by message" is the `workByMessage` setting in `s
 
 ## 4. Start the listener
 
-Explain first: this adds one small file to the Windows Startup folder so Heartbeat can hear your replies after you sign in, and one Windows task named "Heartbeat Listener Watchdog" that checks once a minute and restarts the listener if it has stopped. Ask for a yes. Then run `node install.mjs autostart`.
+- **Windows**: Explain first: this adds one small file to the Windows Startup folder so Heartbeat can hear your replies after you sign in, and one Windows task named "Heartbeat Listener Watchdog" that checks once a minute and restarts the listener if it has stopped. Ask for a yes. Then run `node install.mjs autostart`.
+- **macOS**: Explain first: `node install.mjs autostart` generates an opt-in LaunchAgent plist (`~/Library/LaunchAgents/ai.heartbeat.listener.plist`) for the background listener only (`KeepAlive` with fixed absolute `node` and `claude` paths, no check-in schedule) and does **not** enable it automatically. To enable it, the user runs the printed `launchctl bootstrap` command themselves, or runs `node listener.mjs` in a terminal. Never run `launchctl bootstrap` without explicit user consent.
 
-## 5. Create the check in
+## 5. Check-ins
 
-Explain first: a scheduled task reads what your sessions did and writes you a short brief. It uses your Claude plan every time it runs. Ask how often they want it. Suggest every 30 minutes from 7 AM to 10 PM, cron `7,37 7-22 * * *`; hourly uses about half as much.
-
-Read `routine.md`, replace `{{HOME_DIR}}` with the full path of the Heartbeat folder, and create a scheduled task named `heartbeat-check-in` with that text, on a Sonnet model.
+- **Windows**: Explain first: a scheduled task reads what your sessions did and writes you a short brief. It uses your Claude plan every time it runs. Ask how often they want it. Suggest every 30 minutes from 7 AM to 10 PM, cron `7,37 7-22 * * *`; hourly uses about half as much. Read `routine.md`, replace `{{HOME_DIR}}` with the full path of the Heartbeat folder, and create a scheduled task named `heartbeat-check-in` with that text, on a Sonnet model.
+- **macOS**: Do **not** create a cron job, launchd timer, or provider scheduled task. Instead, use the one-shot runner `node check-in.mjs` (preview with `node check-in.mjs --dry-run`, or prepare digest context for an OpenBot routine with `node check-in.mjs --prepare`) whenever an external orchestrator or the user triggers a check-in.
 
 It starts in shadow mode: briefs are written to `state/brief-latest.md` and nothing is sent.
 
 ## 6. Choose the folder for new work
 
-Ask which folder new work from their phone should open in. It must already appear in the desktop app's recent folders. Put its name, exactly as the app shows it, in `state/config.json` under `direct.folder`.
+- **Windows**: Ask which folder new work from their phone should open in. It must already appear in the desktop app's recent folders. Put its name, exactly as the app shows it, in `state/config.json` under `direct.folder`.
+- **macOS**: Ask for the **full absolute path** to an existing project directory (for example `/Users/name/Projects/app`). Ambiguous folder names and `~` are rejected by the CLI backend. Put that absolute path in `state/config.json` under `direct.folder`.
 
 Then tell them, in these words or close to them:
 
-- Sessions started from your phone run under the permission mode your app is set to. The limits Heartbeat gives each session are instructions, not a lock. Do not leave the app in a mode that skips all permission prompts.
+- **Windows**: Sessions started from your phone run under the permission mode your app is set to. The limits Heartbeat gives each session are instructions, not a lock. Do not leave the app in a mode that skips all permission prompts.
+- **macOS**: Non-interactive CLI sessions have no unattended permission prompts. Heartbeat enforces explicit tool permissions (`--permission-mode dontAsk`, `--permission-prompts none`, explicit `--tools`, `--allowed-tools`, and `--disallowed-tools`) and never bypasses permissions. Any tool not explicitly allowed in `state/config.json` under `cli` is denied automatically, and CLI runs use your Claude CLI subscription or API billing.
 - If you never want a push or a deploy to be approved by message, say so and I will set `deployByMessage` to false in `state/config.json`.
 
 ## 7. Goals and Ambitious mode
@@ -89,4 +97,4 @@ Download the newest package (from the Heartbeat page, or from GitHub for the ope
 
 ## Removing
 
-Run `node install.mjs stop` (it also removes the watchdog task), delete the `heartbeat-check-in` scheduled task, and remove the computer on the Heartbeat page.
+Run `node install.mjs stop` (on Windows it also removes the watchdog task; on macOS it boots out an owned loaded LaunchAgent via `launchctl bootout` before stopping only this Heartbeat's listener and removing only its own plist), delete any `heartbeat-check-in` scheduled task (Windows) or external routine, and remove the computer on the Heartbeat page.

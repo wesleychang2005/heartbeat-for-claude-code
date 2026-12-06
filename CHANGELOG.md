@@ -1,5 +1,12 @@
 # Heartbeat changelog
 
+## Unreleased (macOS CLI port)
+
+- New: macOS support using the installed Claude Code CLI (`claude -p --output-format json`) via `session-cli.mjs`, with argument arrays (no shell interpolation), strict validation of absolute existing `cwd` paths, model aliases/IDs, effort levels, explicit tool permission restrictions (no permission bypass, `--permission-prompts none`), bounded runtime, and deterministic UUID session resume (`--session-id` / `--resume`) with no 48-second desktop scan.
+- New: `install.mjs` supports macOS `check`, `files`, `status`, `--dry-run`, opt-in LaunchAgent plist generation (`KeepAlive` background listener only, fixed absolute `node`/`claude` paths, never auto-enabled, never writes `.vbs` on macOS), and ownership-verified `stop` safety. Enforces `0700`/`0600` permissions on `state/` on POSIX and preserves existing state on update.
+- New: `check-in.mjs` one-shot check-in runner (`--dry-run`, `--prepare`, or bounded single CLI check-in) for external routines such as OpenBot; installs no autonomous periodic scheduler.
+- Windows support and desktop behavior remain unchanged.
+
 ## 0.11.0
 
 - New: Ambitious mode. Write your goals once and Heartbeat suggests 1 to 3 next steps toward them, 1 to 3 times a day at the times you pick. Each suggestion names the goal it serves and has a Start and a Skip button. Setup asks for your goals and whether you want it on.

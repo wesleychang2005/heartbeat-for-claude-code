@@ -19,16 +19,18 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { ensurePrivateDir, getHomeDir, redactSecrets, writePrivateFile } from "./platform.mjs";
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
-const STATE = path.join(ROOT, "state");
+const HOME = getHomeDir(ROOT);
+const STATE = path.join(HOME, "state");
 const PROPOSALS = path.join(STATE, "proposals");
 const CONFIG = path.join(STATE, "config.json");
 const GOALS = path.join(STATE, "goals.md");
 const LEDGER = path.join(STATE, "ambition.json");
 const DRAFT = path.join(STATE, "ambition-draft.json");
 const SEND = path.join(STATE, "ambition-send.json");
-const PROJECTS = path.join(os.homedir(), ".claude", "projects");
+const PROJECTS = process.env.HEARTBEAT_PROJECTS_DIR || path.join(os.homedir(), ".claude", "projects");
 
 export const AMBITION = {
   /** Suggestions in one run. */
@@ -81,7 +83,7 @@ const localDay = (ms) => new Date(ms).toLocaleDateString("sv-SE");
 const localStamp = (ms) => new Date(ms).toLocaleString("sv-SE").replace(" ", "T");
 const hhmm = (ms) => new Date(ms).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
 const readJson = (file, fallback) => { try { return JSON.parse(fs.readFileSync(file, "utf8").replace(/^﻿/, "")); } catch { return fallback; } };
-const writeJson = (file, value) => fs.writeFileSync(file, JSON.stringify(value, null, 2));
+const writeJson = (file, value) => writePrivateFile(file, JSON.stringify(value, null, 2));
 // Built from numbers so this file holds neither character.
 const LONG_DASHES = new RegExp(`[${String.fromCharCode(0x2013)}${String.fromCharCode(0x2014)}]`, "g");
 const oneLine = (text, max) => String(text ?? "").replace(/[\u0000-\u001f\u007f]/g, " ").replace(/https?:\/\/\S+|www\.\S+|claude:\/\/\S+/gi, "").replace(LONG_DASHES, ",").replace(/\s+/g, " ").trim().slice(0, max);
@@ -243,7 +245,7 @@ function recentWork(at) {
     }
   }
   files.sort((a, b) => b.mtime - a.mtime);
-  const clean = (t) => String(t)
+  const clean = (t) => redactSecrets(String(t))
     .replace(/```[\s\S]*?```/g, " ")
     .replace(/https?:\/\/\S+|www\.\S+|claude:\/\/\S+/gi, "[link]")
     .replace(/\b(sk_|whsec_|ghp_|AIza|eyJ)[A-Za-z0-9_\-.]{8,}/g, "[redacted]")
@@ -267,7 +269,7 @@ function recentWork(at) {
     }
     const sched = (first.match(/<scheduled-task name="([^"]+)"/) || [])[1] || null;
     if (sched === "heartbeat-check-in") continue;
-    if (path.basename(cwd || "") === path.basename(ROOT)) continue;
+    if (path.basename(cwd || "") === path.basename(HOME)) continue;
     const running = at - mtime < 90 * 1000;
     rows.push(`- [${sched ? `scheduled: ${sched}` : "working session"}] ${path.basename(cwd || "") || "?"} | ${running ? "RUNNING" : `ended ${localDay(mtime)} ${hhmm(mtime)}`}${ask ? ` | asks: ${clean(ask).slice(0, 120)}` : ""} | ${clean(recap || lastText).slice(0, 200) || "(no report text)"}`);
   }
@@ -277,7 +279,7 @@ function recentWork(at) {
 /* ------------------------------------------------------------------ commands */
 
 function cmdOn(args) {
-  fs.mkdirSync(STATE, { recursive: true });
+  ensurePrivateDir(STATE);
   const cfg = readJson(CONFIG, {}) ?? {};
   const prev = cfg.ambitious && typeof cfg.ambitious === "object" ? cfg.ambitious : {};
   const next = { on: true, times: Array.isArray(prev.times) ? prev.times : AMBITION.defaultTimes, perDay: Number.isInteger(prev.perDay) ? prev.perDay : AMBITION.defaultPerDay };
@@ -295,15 +297,15 @@ function cmdOn(args) {
     next.perDay = n;
   }
   cfg.ambitious = next; writeJson(CONFIG, cfg);
-  if (!fs.existsSync(GOALS)) fs.writeFileSync(GOALS, GOALS_TEMPLATE);
+  if (!fs.existsSync(GOALS)) writePrivateFile(GOALS, GOALS_TEMPLATE);
   const g = goals();
   console.log(`Ambitious mode is on. Times: ${next.times.join(", ")}. Up to ${AMBITION.perRun} suggestions a run, ${next.perDay} a day.`);
   console.log(g.list.length ? `Goals: ${g.list.map((x) => x.name).join(", ")}.` : `No goal is written yet. Nothing is suggested until state\\goals.md has at least one goal.`);
 }
 
 function cmdGoals() {
-  fs.mkdirSync(STATE, { recursive: true });
-  if (!fs.existsSync(GOALS)) fs.writeFileSync(GOALS, GOALS_TEMPLATE);
+  ensurePrivateDir(STATE);
+  if (!fs.existsSync(GOALS)) writePrivateFile(GOALS, GOALS_TEMPLATE);
   const g = goals();
   console.log(`Goals file: ${GOALS}`);
   console.log(g.list.length ? `Goals written: ${g.list.map((x) => x.name).join(", ")}.` : "No goal is written in it yet.");
@@ -312,7 +314,7 @@ function cmdGoals() {
 function cmdOff() {
   const cfg = readJson(CONFIG, {}) ?? {};
   cfg.ambitious = { ...(cfg.ambitious && typeof cfg.ambitious === "object" ? cfg.ambitious : {}), on: false };
-  fs.mkdirSync(STATE, { recursive: true }); writeJson(CONFIG, cfg);
+  ensurePrivateDir(STATE); writeJson(CONFIG, cfg);
   console.log("Ambitious mode is off. Your goals file and settings are kept.");
 }
 
@@ -361,7 +363,7 @@ function cmdCommit() {
   const blocked = blockers(at);
   let nextP = 1;
   try { for (const f of fs.readdirSync(PROPOSALS)) { const m = f.match(/^P(\d+)\./); if (m) nextP = Math.max(nextP, Number(m[1]) + 1); } } catch {}
-  fs.mkdirSync(PROPOSALS, { recursive: true });
+  ensurePrivateDir(PROPOSALS);
 
   const accepted = [], lines = [];
   for (const raw of items.slice(0, 6)) {
@@ -381,7 +383,7 @@ function cmdCommit() {
     room--;
     const code = `P${nextP++}`;
     const shown = `${title} (${goal.name})`.slice(0, 80);
-    accepted.push({ code, title, key, shown, goal, todo, done, why, folder: oneLine(raw?.folder, 120) || goal.folder || s.direct.folder || "" });
+    accepted.push({ code, title, key, shown, goal, todo, done, why, folder: oneLine(raw?.folder, 400) || goal.folder || s.direct.folder || "" });
   }
 
   if (s.mode !== "live") {
@@ -397,7 +399,7 @@ function cmdCommit() {
         folder: a.folder, model: s.direct.model || "", effort: s.direct.effort || "",
         status: "open", made: localStamp(at), expires: localStamp(at + AMBITION.expiresHours * 3600000),
       });
-      fs.writeFileSync(path.join(PROPOSALS, `${a.code}.md`), [
+      writePrivateFile(path.join(PROPOSALS, `${a.code}.md`), [
         `# ${a.title}`, "",
         `This is a next step toward my goal "${a.goal.name}": ${oneLine(a.goal.body, 500)}`, "",
         ...(a.why ? [`Why now: ${a.why}`, ""] : []),

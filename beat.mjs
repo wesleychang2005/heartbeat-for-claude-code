@@ -11,18 +11,21 @@ import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import { fileURLToPath } from "node:url";
+import { ensurePrivateDir, getHomeDir, redactSecrets, writePrivateFile } from "./platform.mjs";
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
-const STATE = path.join(ROOT, "state");
+const HOME = getHomeDir(ROOT);
+const STATE = path.join(HOME, "state");
 const LAST = path.join(STATE, "last-beat.json");
-const PROJECTS = path.join(os.homedir(), ".claude", "projects");
+const PROJECTS = process.env.HEARTBEAT_PROJECTS_DIR || path.join(os.homedir(), ".claude", "projects");
 const args = process.argv.slice(2);
-const dry = args.includes("--dry");
+const dry = args.includes("--dry") || args.includes("--dry-run");
 const sinceArg = args.indexOf("--since-minutes");
 
 try {
-  fs.mkdirSync(path.join(STATE, "proposals"), { recursive: true });
-  const now = Date.now();
+  ensurePrivateDir(STATE);
+  ensurePrivateDir(path.join(STATE, "proposals"));
+  const now = process.env.HEARTBEAT_NOW ? Date.parse(process.env.HEARTBEAT_NOW) : Date.now();
   let since = now - 30 * 60 * 1000, beat = 1;
   if (fs.existsSync(LAST)) { const s = JSON.parse(fs.readFileSync(LAST, "utf8")); since = Date.parse(s.at); beat = (s.beat || 0) + 1; }
   if (sinceArg !== -1) since = now - Number(args[sinceArg + 1]) * 60 * 1000;
@@ -30,18 +33,20 @@ try {
   if (now - since > 12 * 3600 * 1000) since = now - 12 * 3600 * 1000;
 
   const changed = [];
-  for (const dir of fs.readdirSync(PROJECTS)) {
+  let projectDirs = [];
+  try { projectDirs = fs.readdirSync(PROJECTS); } catch {}
+  for (const dir of projectDirs) {
     const full = path.join(PROJECTS, dir);
     let names; try { names = fs.readdirSync(full); } catch { continue; }
     for (const name of names) {
       if (!name.endsWith(".jsonl")) continue;
       const file = path.join(full, name);
-      const st = fs.statSync(file);
+      let st; try { st = fs.statSync(file); } catch { continue; }
       if (st.mtimeMs > since) changed.push({ file, mtime: st.mtimeMs });
     }
   }
 
-  const clean = (t) => String(t)
+  const clean = (t) => redactSecrets(String(t))
     .replace(/```[\s\S]*?```/g, " ")
     .replace(/https?:\/\/\S+|www\.\S+|claude:\/\/\S+/gi, "[link]")
     .replace(/\b(sk_|whsec_|ghp_|AIza|eyJ)[A-Za-z0-9_\-.]{8,}/g, "[redacted]")
@@ -70,7 +75,7 @@ try {
     }
     const sched = (first.match(/<scheduled-task name="([^"]+)"/) || [])[1] || null;
     if (sched === "heartbeat-check-in") continue;       // never report on itself
-    if (path.basename(cwd || "") === path.basename(ROOT)) continue;      // sessions run in the Heartbeat folder itself
+    if (path.basename(cwd || "") === path.basename(HOME)) continue;      // sessions run in the Heartbeat folder itself
     const running = now - mtime < 90 * 1000;
     const report = clean(recap || lastText).slice(0, 240);
     rows.push({
@@ -80,7 +85,7 @@ try {
     });
   }
 
-  if (!dry) fs.writeFileSync(LAST, JSON.stringify({ at: new Date(now).toISOString(), beat }, null, 2));
+  if (!dry) writePrivateFile(LAST, JSON.stringify({ at: new Date(now).toISOString(), beat }, null, 2));
   if (rows.length === 0) { console.log("SKIP"); process.exit(0); }
 
   rows.sort((a, b) => a.to - b.to);

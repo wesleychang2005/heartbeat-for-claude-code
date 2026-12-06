@@ -7,9 +7,10 @@ import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
+import { ensurePrivateDir, getHomeDir, hardenPrivateFile, writePrivateFile } from "./platform.mjs";
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
-const STATE = path.join(ROOT, "state");
+const STATE = path.join(getHomeDir(ROOT), "state");
 const FILE = path.join(STATE, "device.json");
 const BASE = process.env.HEARTBEAT_BASE || "https://club.reinventing.ai";
 const code = (process.argv[2] || "").trim().toUpperCase();
@@ -25,7 +26,11 @@ const res = await fetch(`${BASE}/api/text/link`, {
 let json = null; try { json = await res.json(); } catch {}
 if (res.status !== 200 || !json?.ok) { console.log(`not connected (${res.status}): ${json?.error ?? "the code was not accepted; get a new one on the Heartbeat page"}`); process.exit(1); }
 
-fs.mkdirSync(STATE, { recursive: true });
-if (fs.existsSync(FILE)) fs.copyFileSync(FILE, path.join(STATE, `device.previous.json`));
-fs.writeFileSync(FILE, JSON.stringify({ token, base: BASE, label: json.label ?? null, created: new Date().toISOString() }, null, 2));
+ensurePrivateDir(STATE);
+if (fs.existsSync(FILE)) {
+  const prev = path.join(STATE, `device.previous.json`);
+  fs.copyFileSync(FILE, prev);
+  hardenPrivateFile(prev);
+}
+writePrivateFile(FILE, JSON.stringify({ token, base: BASE, label: json.label ?? null, created: new Date().toISOString() }, null, 2));
 console.log(`connected as "${json.label ?? "My computer"}". Restart the listener so it uses the new connection.`);
